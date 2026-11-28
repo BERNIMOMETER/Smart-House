@@ -1,12 +1,38 @@
 # Smart House IoT/MQTT System
 
-This project runs a Django dashboard and one ESP32-S3 controller for the kitchen/living area, bedroom, and entrance. Django stores device-reported state in SQLite; HiveMQ Cloud transports MQTT commands and sensor reports. The production deployment is a Raspberry Pi behind a Cloudflare Tunnel.
+**Monitor and control a small home's lights, fan, door, and safety alerts from one dashboard.**
+
+Smart House is a project for a single home with an ESP32-S3 controller in the kitchen/living area, bedroom, and entrance. Someone with access to the dashboard can check reported device status, control lights and the fan, manage which NFC cards open the door, and review recent card scans. Smoke and entrance motion can trigger a shared alarm. The dashboard shows what the controller reports back, so a sent command is not mistaken for a confirmed change.
+
+## What it does
+
+- **Control the rooms:** Switch the bedroom, kitchen/living, and outdoor lights; set the bedroom fan to automatic or manual operation.
+- **Watch conditions and alarms:** See temperature and humidity when the bedroom sensor is enabled, plus smoke and entrance motion status. Smoke and security motion alarms share one buzzer.
+- **Manage entry:** Open the door from the dashboard or with an authorized NFC card, authorize or revoke cards, and review scan records.
+- **See reported changes:** Device updates reach the dashboard through the MQTT bridge and live WebSocket connection.
+
+For setup, start with [Local development MQTT](#local-development-mqtt) or the [Raspberry Pi prerequisites](#raspberry-pi-prerequisites). The [firmware guide](firmware/README.md) covers the controller and wiring.
+
+## Tech stack
+
+![Python logo badge](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Django logo badge](https://img.shields.io/badge/Django-092E20?logo=django&logoColor=white) ![SQLite logo badge](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white) ![Redis logo badge](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white) ![ESP32 logo badge](https://img.shields.io/badge/ESP32-E7352C?logo=espressif&logoColor=white) ![Cloudflare logo badge](https://img.shields.io/badge/Cloudflare-F38020?logo=cloudflare&logoColor=white)
+
+| Technology | Role |
+| --- | --- |
+| Python and Django | Dashboard, control endpoints, and device state handling. |
+| SQLite | Stores reported device state, security mode, and NFC records. |
+| Redis and Django Channels | Carries live updates from the MQTT bridge to dashboard WebSockets. |
+| ESP32-S3 | Reads sensors and NFC cards, drives relays, servo, and buzzer. |
+| HiveMQ Cloud and MQTT | Carries commands and state reports between the Pi and controller. |
+| Raspberry Pi, Gunicorn, and Cloudflare Tunnel | Hosts the private dashboard behind Cloudflare Access in the documented production setup. |
+
+The existing operational details follow, including the MQTT contract, configuration, deployment, and verification steps.
 
 ## Behaviour locked into this project
 
 - One house-wide buzzer sounds for MQ2 smoke or the entrance PIR alarm. Disarming Security Mode clears only the PIR alarm; it cannot silence a smoke alarm.
-- The bedroom fan runs automatically at 30 C or above unless the dashboard sends `ON` or `OFF`; `AUTO` releases the override. The outdoor light is controlled manually from the dashboard.
-- Relay channels are CH1 bedroom light (GPIO 6), CH2 kitchen/living light (GPIO 9), CH3 outdoor light (GPIO 11), and CH4 bedroom fan (GPIO 5). Set `RELAY_ACTIVE_LEVEL` in the ignored `firmware/smarthouse/config.h` for the installed board. The fan uses relay on/off only.
+- With DHT reads enabled, the bedroom fan runs automatically at 30 C or above unless the dashboard sends `ON` or `OFF`; `AUTO` releases the override. DHT reads are disabled by default in the sketch until the sensor is wired. The outdoor light is controlled manually from the dashboard.
+- Relay channels are CH1 bedroom fan (GPIO 4), CH2 outdoor light (GPIO 5), CH3 kitchen/living light (GPIO 6), and CH4 bedroom light (GPIO 7). Set `RELAY_ACTIVE_LEVEL` in the ignored `firmware/smarthouse/config.h` for the installed board. The fan uses relay on/off only.
 - The only PIR is at the entrance. There is no LDR or kitchen exhaust fan. The door `OPEN` command is an event and is never retained; other control settings are retained for reconnects.
 - A valid NFC tag or dashboard door command opens the servo for four seconds. NFC reads are retained as audit records.
 - The MQTT topic contract is unchanged. Do not rename topics when configuring HiveMQ Cloud.
@@ -162,7 +188,7 @@ sudo systemctl restart smarthouse-web smarthouse-mqtt
 
 Create HiveMQ Cloud credentials through Access Management. Configure its cluster hostname, port `8883`, username, and password in both the Pi environment file and the ignored `firmware/smarthouse/config.h`.
 
-For the ESP32, copy `firmware/config.example.h` to `firmware/smarthouse/config.h`, paste the public root CA that validates the HiveMQ cluster into `MQTT_ROOT_CA`, and keep `MQTT_TLS` set to `1`. The sketch synchronizes its certificate-validation clock through the configured NTP server, so allow outbound NTP on the ESP32 network. The sketch deliberately does not use insecure TLS. Flash `firmware/smarthouse/smarthouse.ino` after installing PubSubClient, DHT sensor library, MFRC522, and ESP32Servo; see [firmware/README.md](firmware/README.md) for the pin map.
+For the ESP32, copy `firmware/config.example.h` to `firmware/smarthouse/config.h`, paste the public root CA that validates the HiveMQ cluster into `MQTT_ROOT_CA`, and keep `MQTT_TLS` set to `1`. The sketch synchronizes its certificate-validation clock through the configured NTP server, so allow outbound NTP on the ESP32 network. The sketch deliberately does not use insecure TLS. Flash `firmware/smarthouse/smarthouse.ino` after installing PubSubClient, DHT sensor library, and MFRC522; see [firmware/README.md](firmware/README.md) for the pin map.
 
 ## Cloudflare Tunnel and access control
 
